@@ -221,28 +221,47 @@ def analyze_website(target_input):
 
     try:
         session = requests.Session()
-        session.max_redirects = 3
         start_time = datetime.utcnow()
-        
-        # Follow redirects manually or with strict timeout (10s)
-        resp = session.get(url, headers=headers, timeout=10, allow_redirects=True)
+
+        # Follow redirects manually with strict SSRF validation on every hop
+        current_url = url
+        redirect_hops = 0
+        max_redirects = 3
+
+        while True:
+            resp = session.get(current_url, headers=headers, timeout=10, allow_redirects=False)
+            location = resp.headers.get('Location')
+            if (resp.is_redirect or resp.is_permanent_redirect or 300 <= resp.status_code < 400) and location:
+                redirect_hops += 1
+                if redirect_hops > max_redirects:
+                    raise requests.exceptions.TooManyRedirects(f"Exceeded {max_redirects} redirects")
+                next_url = urljoin(current_url, location)
+                next_parsed = urlparse(next_url)
+                if next_parsed.scheme not in ('http', 'https'):
+                    report["is_safe"] = False
+                    report["threat_score"] = 99.0
+                    report["risk_level"] = "CRITICAL COMPROMISE"
+                    report["reasons"].append("CRITICAL: Redirected to a non-HTTP/HTTPS scheme.")
+                    return report
+                next_host = next_parsed.hostname
+                if next_host:
+                    hop_allowed, _, _ = resolve_and_check_ssrf(next_host)
+                    if not hop_allowed:
+                        report["is_safe"] = False
+                        report["threat_score"] = 99.0
+                        report["risk_level"] = "CRITICAL COMPROMISE"
+                        report["reasons"].append("CRITICAL: Redirected to a restricted internal network address.")
+                        return report
+                current_url = next_url
+            else:
+                break
+
         latency_ms = int((datetime.utcnow() - start_time).total_seconds() * 1000)
-        
+
         report["http_status"] = resp.status_code
         report["final_url"] = resp.url
-        report["redirect_hops"] = len(resp.history)
+        report["redirect_hops"] = redirect_hops
         report["response_time_ms"] = latency_ms
-
-        # Validate final URL destination for SSRF as well!
-        final_host = urlparse(resp.url).hostname
-        if final_host and final_host != hostname:
-            final_allowed, _, _ = resolve_and_check_ssrf(final_host)
-            if not final_allowed:
-                report["is_safe"] = False
-                report["threat_score"] = 99.0
-                report["risk_level"] = "CRITICAL COMPROMISE"
-                report["reasons"].append("CRITICAL: Redirected to a restricted internal network address.")
-                return report
 
         if resp.status_code >= 400:
             report["reasons"].append(f"Server returned error status code: {resp.status_code}")

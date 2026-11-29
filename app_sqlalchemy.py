@@ -5,6 +5,7 @@ import numpy as np
 from datetime import datetime
 from urllib.parse import urlparse
 from difflib import SequenceMatcher
+from xml.sax.saxutils import escape as xml_escape
 import time
 def load_env_variables():
     """Dynamically reads .env file so changes take effect immediately without restarting."""
@@ -70,9 +71,7 @@ csrf = CSRFProtect(app)
 
 _secret_key = os.environ.get('SECRET_KEY')
 if not _secret_key:
-    # Use a persistent or fallback random key so the server never crashes on Render
-    _secret_key = os.environ.get('RENDER_GIT_COMMIT') or 'phishshield_prod_sec_key_' + os.environ.get('RENDER_INSTANCE_ID', 'default_fallback_2026')
-    print("[WARNING] SECRET_KEY not set in environment. Using fallback key.")
+    raise RuntimeError("SECRET_KEY must be set to a strong, private value before starting the application.")
 app.secret_key = _secret_key
 
 app.config['MAX_CONTENT_LENGTH'] = 12 * 1024 * 1024  # 12MB hard cap, slightly above the 10MB screenshot check
@@ -149,13 +148,13 @@ def init_db():
         db.create_all()
         admin_user = User.query.filter_by(username="admin").first()
         if not admin_user:
-            admin_default_pw = os.environ.get('ADMIN_PASSWORD', 'Admin@12345')
-            hashed_pw = generate_password_hash(admin_default_pw)
+            admin_password = os.environ.get('ADMIN_PASSWORD')
+            if not admin_password:
+                raise RuntimeError("ADMIN_PASSWORD must be set before creating the initial admin account.")
+            hashed_pw = generate_password_hash(admin_password)
             admin = User(username='admin', email='admin@cyberdefense.local', password=hashed_pw, role='admin')
             db.session.add(admin)
             db.session.commit()
-            if not os.environ.get('ADMIN_PASSWORD'):
-                print("[WARNING] ADMIN_PASSWORD env var not set. Using insecure default admin password.")
 
 init_db()
 load_ml_components()
@@ -264,7 +263,7 @@ def analyze_url_lexical(url):
 
     # 7. URL shortening services
     shorteners = ['bit.ly', 'goo.gl', 'tinyurl.com', 't.co', 'is.gd', 'buff.ly', 'adf.ly']
-    if any(hostname.endswith(shortener) for shortener in shorteners) or any(shortener in normalized for shortener in shorteners):
+    if any(hostname == shortener or hostname.endswith('.' + shortener) for shortener in shorteners):
         report["is_shortened"] = 1
         report["score_deduction"] += 20
 
@@ -526,6 +525,8 @@ def log_activity(user_id, action):
 # --- Error Handlers ---
 @app.errorhandler(429)
 def ratelimit_handler(e):
+    if request.path.startswith('/api/') or request.path == '/ai-chat' or request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json:
+        return jsonify({'error': 'Too many requests. Please wait a minute and try again.'}), 429
     flash("Too many attempts. Please wait a minute and try again.", "danger")
     return redirect(url_for('login')), 429
 
@@ -949,6 +950,7 @@ def api_scan_url():
     return jsonify(response_data)
 
 @app.route('/api/scan_screenshot', methods=['POST'])
+@csrf.exempt
 @limiter.limit("10 per minute")
 def api_scan_screenshot():
     """API Endpoint exclusively for the Mobile App OCR (No session required)"""
@@ -958,92 +960,36 @@ def api_scan_screenshot():
     file = request.files['screenshot']
     if file.filename == '':
         return jsonify({'error': 'Empty filename uploaded.'}), 400
-        
+
     ALLOWED_IMAGE_EXTENSIONS = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'}
     _ext = os.path.splitext(file.filename)[1].lower()
     if _ext not in ALLOWED_IMAGE_EXTENSIONS:
         return jsonify({'error': f'Unsupported file type: {_ext}. Allowed types: png, jpg, jpeg, webp, gif, bmp'}), 400
 
-    # Ensure uploads dir exists
-    if not os.path.exists('uploads'):
-        os.makedirs('uploads')
+    file_bytes = file.read()
+    if len(file_bytes) > 10 * 1024 * 1024:
+        return jsonify({'error': 'File size exceeds 10MB limit.'}), 400
 
-    filename = secure_filename(file.filename)
-    unique_filename = f"{uuid.uuid4().hex}_{filename}"
-    filepath = os.path.join('uploads', unique_filename)
-    
     try:
-        file.save(filepath)
-        ai_api_key = get_groq_api_key()
-        vision_api_key = get_vision_api_key()
-        
-        from groq import Groq
-        import base64
-        
-        # Initialize Vision Client
-        vision_client = Groq(api_key=vision_api_key)
-        
-        with open(filepath, "rb") as image_file:
-            base64_image = base64.b64encode(image_file.read()).decode('utf-8')
-            
-        # Detect mime type for base64
-        mime_type = "image/jpeg"
-        if _ext == ".png": mime_type = "image/png"
-        elif _ext == ".webp": mime_type = "image/webp"
-        elif _ext == ".gif": mime_type = "image/gif"
-        
-        vision_messages = [
-            {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "text",
-                        "text": "Extract all text visible in this screenshot exactly as written. Then, look for any URLs, links, QR code data, or suspicious instructions (like 'call this number' or 'download this app'). If you see a URL, put it on a new line starting with 'EXTRACTED_URL:'. If it looks like a phishing SMS or email, just transcribe it faithfully."
-                    },
-                    {
-                        "type": "image_url",
-                        "image_url": {
-                            "url": f"data:{mime_type};base64,{base64_image}"
-                        }
-                    }
-                ]
-            }
-        ]
-        
-        vision_completion = vision_client.chat.completions.create(
-            model="llama-3.2-11b-vision-preview",
-            messages=vision_messages,
-            temperature=0.2,
-            max_tokens=1024,
-            top_p=1,
-            stream=False,
-            stop=None,
-        )
-        
-        extracted_text = vision_completion.choices[0].message.content
-        
-        # Forward extracted text to standard AI NLP analysis
-        result = analyze_text_with_ai(extracted_text)
-        
+        current_ai_key = get_vision_api_key()
+        result = analyze_screenshot(file_bytes, filename=file.filename, groq_api_key=current_ai_key)
+        extracted_text = result.get("extracted_text", "")
         response_data = {
             "type": "SCREENSHOT_OCR",
             "extracted_text": extracted_text[:500] + ("..." if len(extracted_text) > 500 else ""),
             "risk_level": result["risk_level"],
             "threat_score": result["threat_score"],
             "is_safe": result["is_safe"],
-            "reasons": result.get("reasons", [])
+            "reasons": result.get("threat_indicators", []),
+            "impersonated_brand": result.get("impersonated_brand", "None"),
+            "detected_urls": result.get("detected_urls", [])
         }
-        
+        return jsonify(response_data)
     except Exception as e:
         return jsonify({'error': str(e)}), 500
-    finally:
-        # Clean up temp file
-        if os.path.exists(filepath):
-            os.remove(filepath)
-            
-    return jsonify(response_data)
 
 @app.route('/api/scan_text', methods=['POST'])
+@csrf.exempt
 @limiter.limit("20 per minute")
 def api_scan_text():
     """API Endpoint for Mobile App Quick Text Scan"""
@@ -1185,8 +1131,8 @@ def export_report(history_id):
 
     verdict_left = [
         Paragraph("ASSESSED RISK VERDICT", v_top_style),
-        Paragraph(f"<b>{risk_level_str.upper()} — {score_val:.1f}% THREAT SCORE</b>", v_main_style),
-        Paragraph(f"Target Payload Type: <b>{input_type_str}</b>", v_sub_style)
+        Paragraph(f"<b>{xml_escape(risk_level_str.upper())} — {score_val:.1f}% THREAT SCORE</b>", v_main_style),
+        Paragraph(f"Target Payload Type: <b>{xml_escape(input_type_str)}</b>", v_sub_style)
     ]
     verdict_right = [
         Paragraph("<b>SOC REMEDIATION DIRECTIVE:</b>", v_rec_head),
@@ -1207,7 +1153,7 @@ def export_report(history_id):
     story.append(Paragraph("1. Target Payload Telemetry Extraction", section_heading))
     payload_table = Table([[
         Paragraph("<b>Target Input:</b>", cell_bold),
-        Paragraph(target_content_str, cell_mono)
+        Paragraph(xml_escape(target_content_str), cell_mono)
     ]], colWidths=[75, 465])
     payload_table.setStyle(TableStyle([
         ('BACKGROUND', (0,0), (-1,-1), colors.HexColor('#F8FAFC')),
@@ -1241,17 +1187,17 @@ def export_report(history_id):
         lex_details = []
         if lex_features.get('deceptive_scheme'): lex_details.append("Fake Protocol Prefix")
         if lex_features.get('excessive_hyphens'): lex_details.append("Hyphen Masking")
-        if lex_features.get('subdomain_brand_hijack'): lex_details.append(f"Subdomain Hijack ({lex_features['subdomain_brand_hijack']})")
+        if lex_features.get('subdomain_brand_hijack'): lex_details.append(f"Subdomain Hijack ({xml_escape(str(lex_features['subdomain_brand_hijack']))})")
         if lex_features.get('compound_auth_keywords'): lex_details.append("Auth Tokens")
         if lex_features.get('is_ip'): lex_details.append("Raw IPv4")
         if lex_features.get('is_shortened'): lex_details.append("Shortener Service")
         if lex_features.get('suspicious_tld'): lex_details.append("Abnormal TLD")
         if lex_features.get('excessive_subdomains'): lex_details.append("Subdomain Bloat")
         if lex_features.get('no_https'): lex_details.append("Insecure HTTP")
-        if not lex_details: lex_details.append("Standard Protocol & Structure")
+        if not lex_details: lex_details.append("Standard Protocol &amp; Structure")
 
         engine_rows.append([
-            Paragraph("<b>Lexical & Protocol Engine</b>", cell_normal),
+            Paragraph("<b>Lexical &amp; Protocol Engine</b>", cell_normal),
             Paragraph(f"Evaluated URL structure, scheme, IP wrappers, and shortening.<br/><font color='#64748B'>Flags: {', '.join(lex_details)}</font>", cell_normal),
             Paragraph(f"{lex_score:.1f}%", cell_bold),
             Paragraph("<font color='#DC2626'><b>Flagged</b></font>" if lex_score > 0 else "<font color='#059669'><b>Clean</b></font>", cell_normal)
@@ -1261,19 +1207,19 @@ def export_report(history_id):
         typo_score = 55.0 if typo_match else 0.0
         engine_rows.append([
             Paragraph("<b>Typosquatting Engine</b>", cell_normal),
-            Paragraph(f"Levenshtein brand distance matching against popular banking/tech targets.<br/><font color='#64748B'>Impersonation Target: {typo_match or 'None Detected'}</font>", cell_normal),
+            Paragraph(f"Levenshtein brand distance matching against popular banking/tech targets.<br/><font color='#64748B'>Impersonation Target: {xml_escape(str(typo_match)) if typo_match else 'None Detected'}</font>", cell_normal),
             Paragraph(f"{typo_score:.1f}%", cell_bold),
             Paragraph(f"<font color='#DC2626'><b>Spoof Detected</b></font>" if typo_match else "<font color='#059669'><b>Authentic</b></font>", cell_normal)
         ])
 
         # 3. DGA (Domain Generation Algorithm) Engine
-        dga_status_str = f"Entropy: {dga_info.get('entropy', 0.0)} | Vowels: {dga_info.get('vowel_ratio', 0.0):.1%} | SLD: {dga_info.get('sld', 'N/A')}"
+        dga_status_str = f"Entropy: {dga_info.get('entropy', 0.0)} | Vowels: {dga_info.get('vowel_ratio', 0.0):.1%} | SLD: {xml_escape(str(dga_info.get('sld', 'N/A')))}"
         dga_score_val = dga_info.get('dga_score', 0.0)
         engine_rows.append([
             Paragraph("<b>DGA Entropy Engine</b>", cell_normal),
             Paragraph(f"Shannon character randomness, consonant clusters, and numeric DGA botnet seed heuristics.<br/><font color='#64748B'>{dga_status_str}</font>", cell_normal),
             Paragraph(f"{dga_score_val:.1f}%", cell_bold),
-            Paragraph(f"<font color='#DC2626'><b>DGA ({dga_info.get('confidence', 'None')})</b></font>" if dga_info.get('is_dga') else "<font color='#059669'><b>Dictionary Benign</b></font>", cell_normal)
+            Paragraph(f"<font color='#DC2626'><b>DGA ({xml_escape(str(dga_info.get('confidence', 'None')))})</b></font>" if dga_info.get('is_dga') else "<font color='#059669'><b>Dictionary Benign</b></font>", cell_normal)
         ])
 
         # 4. Threat Intel & Reputation Engine
@@ -1338,7 +1284,7 @@ def export_report(history_id):
             Paragraph("<b>AI Deep Semantic Model</b>", cell_normal),
             Paragraph("Deep context examination for subtle social engineering and impersonation.", cell_normal),
             Paragraph("AI Assessed", cell_normal),
-            Paragraph(f"<b>{risk_level_str}</b>", cell_normal)
+            Paragraph(f"<b>{xml_escape(risk_level_str)}</b>", cell_normal)
         ])
 
     engine_table = Table(engine_rows, colWidths=[130, 250, 75, 85])
@@ -1361,9 +1307,9 @@ def export_report(history_id):
     if input_type_str == 'URL':
         if dga_info.get('reasons'):
             for r in dga_info['reasons']:
-                indicators.append(f"<b>[DGA Heuristic]</b> {r}")
+                indicators.append(f"<b>[DGA Heuristic]</b> {xml_escape(str(r))}")
         if typo_match:
-            indicators.append(f"<b>[Typosquatting]</b> Domain impersonates established brand target: <i>{typo_match}</i>")
+            indicators.append(f"<b>[Typosquatting]</b> Domain impersonates established brand target: <i>{xml_escape(str(typo_match))}</i>")
         if lex_score > 0:
             indicators.append(f"<b>[Lexical Mutation]</b> URL exhibits anomalous structural properties (Score penalty: +{lex_score:.0f}%)")
         if not indicators:
