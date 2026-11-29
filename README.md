@@ -156,6 +156,9 @@ Create a `.env` file in the project root directory (refer to `.env.example`):
 # Flask Application Secret
 SECRET_KEY=replace_with_a_secure_random_key
 
+# Initial administrator password
+ADMIN_PASSWORD=replace_with_a_strong_unique_password
+
 # Groq Cloud API Key (Required for Multimodal Vision OCR & AI Copilot)
 GROQ_API_KEY=gsk_your_groq_api_key_here
 
@@ -165,6 +168,7 @@ VIRUSTOTAL_API_KEY=your_virustotal_api_key_here
 # Database Configuration (Defaults to local SQLite)
 DATABASE_URL=sqlite:///database/phishshield.db
 ```
+Set a private `SECRET_KEY` and `ADMIN_PASSWORD` before starting the app. The app will not start with a missing secret key, or create the initial admin account without an admin password.
 
 ### 4. Launch the Application
 ```bash

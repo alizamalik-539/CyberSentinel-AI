@@ -407,24 +407,34 @@
         }
     }
 
+    function escapeHtml(value) {
+        return String(value ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
     // Render Website Deep Forensic Result Card
     function renderWebsiteResult(data) {
         const container = document.getElementById('liveResultContainer');
         container.classList.remove('hidden');
 
+        const score = Number(data.threat_score || 0);
         let badgeBg = data.is_safe ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30' : 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/30';
-        let riskColor = data.threat_score >= 75 ? 'text-red-600 dark:text-red-500' : (data.threat_score >= 45 ? 'text-amber-600 dark:text-amber-500' : 'text-emerald-600 dark:text-emerald-500');
+        let riskColor = score >= 75 ? 'text-red-600 dark:text-red-500' : (score >= 45 ? 'text-amber-600 dark:text-amber-500' : 'text-emerald-600 dark:text-emerald-500');
 
         let sslBadge = data.ssl && data.ssl.has_ssl 
-            ? `<span class="px-2 py-0.5 rounded text-[0.65rem] font-bold bg-emerald-500/20 text-emerald-700 dark:text-emerald-400">✅ SSL Valid (${data.ssl.days_remaining}d left)</span>`
+            ? `<span class="px-2 py-0.5 rounded text-[0.65rem] font-bold bg-emerald-500/20 text-emerald-700 dark:text-emerald-400">✅ SSL Valid (${escapeHtml(data.ssl.days_remaining)}d left)</span>`
             : `<span class="px-2 py-0.5 rounded text-[0.65rem] font-bold bg-red-500/20 text-red-700 dark:text-red-400">⚠️ No Valid SSL</span>`;
 
-        let geoText = data.geolocation ? `${data.geolocation.country} (${data.geolocation.city}) — ${data.geolocation.isp}` : 'Unknown Server';
+        let geoText = data.geolocation ? `${escapeHtml(data.geolocation.country)} (${escapeHtml(data.geolocation.city)}) — ${escapeHtml(data.geolocation.isp)}` : 'Unknown Server';
 
-        let reasonsList = (data.reasons || []).map(r => `<li class="text-xs text-slate-700 dark:text-slate-300">• ${r}</li>`).join('');
+        let reasonsList = (data.reasons || []).map(r => `<li class="text-xs text-slate-700 dark:text-slate-300">• ${escapeHtml(r)}</li>`).join('');
 
         const pdfButton = data.pdf_url ? `
-            <a href="${data.pdf_url}" target="_blank" class="flex-1 py-2 px-3 text-center text-xs font-bold rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-500/20 transition flex items-center justify-center gap-1.5">
+            <a href="${escapeHtml(data.pdf_url)}" target="_blank" class="flex-1 py-2 px-3 text-center text-xs font-bold rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-500/20 transition flex items-center justify-center gap-1.5">
                 <span>📄 Download PDF Report</span>
             </a>
         ` : '';
@@ -433,11 +443,11 @@
             <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-700/60 pb-3 mb-3">
                 <div>
                     <span class="text-[0.65rem] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">🌐 Live Website Inspection</span>
-                    <h4 class="font-bold text-sm text-slate-900 dark:text-slate-100 truncate max-w-[220px]" title="${data.target_url}">${data.hostname || data.target_url}</h4>
+                    <h4 class="font-bold text-sm text-slate-900 dark:text-slate-100 truncate max-w-[220px]" title="${escapeHtml(data.target_url)}">${escapeHtml(data.hostname || data.target_url)}</h4>
                 </div>
                 <div class="text-right">
-                    <span class="text-xs font-bold px-2.5 py-1 rounded-full border ${badgeBg}">${data.risk_level}</span>
-                    <div class="text-lg font-extrabold ${riskColor} mt-0.5">${data.threat_score.toFixed(1)}%</div>
+                    <span class="text-xs font-bold px-2.5 py-1 rounded-full border ${badgeBg}">${escapeHtml(data.risk_level)}</span>
+                    <div class="text-lg font-extrabold ${riskColor} mt-0.5">${score.toFixed(1)}%</div>
                 </div>
             </div>
 
@@ -449,7 +459,7 @@
                 </div>
                 <div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
                     <div class="text-slate-500 dark:text-slate-400 font-medium">Forms &amp; Passwords:</div>
-                    <div class="font-bold text-slate-900 dark:text-slate-200 mt-1">${data.dom_forensics.total_forms} Forms (${data.dom_forensics.has_password_input ? '⚠️ Password In' : '✅ Clean'})</div>
+                    <div class="font-bold text-slate-900 dark:text-slate-200 mt-1">${Number(data.dom_forensics.total_forms || 0)} Forms (${data.dom_forensics.has_password_input ? '⚠️ Password In' : '✅ Clean'})</div>
                 </div>
                 <div class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 col-span-2">
                     <div class="text-slate-500 dark:text-slate-400 font-medium">Hosting Geolocation:</div>
@@ -479,18 +489,19 @@
         const container = document.getElementById('liveResultContainer');
         container.classList.remove('hidden');
 
+        const score = Number(data.threat_score || 0);
         let badgeBg = data.is_safe ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30' : 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/30';
-        let riskColor = data.threat_score >= 75 ? 'text-red-600 dark:text-red-500' : (data.threat_score >= 45 ? 'text-amber-600 dark:text-amber-500' : 'text-emerald-600 dark:text-emerald-500');
+        let riskColor = score >= 75 ? 'text-red-600 dark:text-red-500' : (score >= 45 ? 'text-amber-600 dark:text-amber-500' : 'text-emerald-600 dark:text-emerald-500');
 
         let brandBadge = data.impersonated_brand && data.impersonated_brand !== 'None'
-            ? `<span class="px-2 py-0.5 rounded text-[0.65rem] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/30">Target: ${data.impersonated_brand}</span>`
+            ? `<span class="px-2 py-0.5 rounded text-[0.65rem] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-500/30">Target: ${escapeHtml(data.impersonated_brand)}</span>`
             : `<span class="px-2 py-0.5 rounded text-[0.65rem] font-bold bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400">No Brand Target</span>`;
 
-        let indicators = (data.threat_indicators || []).map(i => `<li class="text-xs text-slate-700 dark:text-slate-300">• ${i}</li>`).join('');
-        let detectedUrls = (data.detected_urls || []).map(u => `<span class="mono text-[0.65rem] bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-1.5 py-0.5 rounded text-blue-700 dark:text-cyan-300 truncate max-w-[200px]">${u}</span>`).join(' ');
+        let indicators = (data.threat_indicators || []).map(i => `<li class="text-xs text-slate-700 dark:text-slate-300">• ${escapeHtml(i)}</li>`).join('');
+        let detectedUrls = (data.detected_urls || []).map(u => `<span class="mono text-[0.65rem] bg-slate-100 dark:bg-slate-900 border border-slate-300 dark:border-slate-700 px-1.5 py-0.5 rounded text-blue-700 dark:text-cyan-300 truncate max-w-[200px]">${escapeHtml(u)}</span>`).join(' ');
 
         const pdfButton = data.pdf_url ? `
-            <a href="${data.pdf_url}" target="_blank" class="flex-1 py-2 px-3 text-center text-xs font-bold rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-500/20 transition flex items-center justify-center gap-1.5">
+            <a href="${escapeHtml(data.pdf_url)}" target="_blank" class="flex-1 py-2 px-3 text-center text-xs font-bold rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-md shadow-blue-500/20 transition flex items-center justify-center gap-1.5">
                 <span>📄 Download PDF Report</span>
             </a>
         ` : '';
@@ -499,23 +510,23 @@
             <div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-700/60 pb-3 mb-3">
                 <div>
                     <span class="text-[0.65rem] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">📸 Screenshot Vision OCR</span>
-                    <h4 class="font-bold text-sm text-slate-900 dark:text-slate-100">${data.filename || 'Uploaded Screenshot'}</h4>
+                    <h4 class="font-bold text-sm text-slate-900 dark:text-slate-100">${escapeHtml(data.filename || 'Uploaded Screenshot')}</h4>
                 </div>
                 <div class="text-right">
-                    <span class="text-xs font-bold px-2.5 py-1 rounded-full border ${badgeBg}">${data.risk_level}</span>
-                    <div class="text-lg font-extrabold ${riskColor} mt-0.5">${data.threat_score.toFixed(1)}%</div>
+                    <span class="text-xs font-bold px-2.5 py-1 rounded-full border ${badgeBg}">${escapeHtml(data.risk_level)}</span>
+                    <div class="text-lg font-extrabold ${riskColor} mt-0.5">${score.toFixed(1)}%</div>
                 </div>
             </div>
 
             <div class="flex items-center gap-2 mb-3">
                 ${brandBadge}
-                <span class="text-[0.65rem] text-slate-500 dark:text-slate-400 font-medium">${data.analysis_engine}</span>
+                <span class="text-[0.65rem] text-slate-500 dark:text-slate-400 font-medium">${escapeHtml(data.analysis_engine)}</span>
             </div>
 
             <!-- Extracted Text Snippet -->
             <div class="bg-slate-100 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-800 p-2.5 rounded-xl mb-2 text-xs">
                 <div class="text-[0.65rem] font-bold text-slate-500 dark:text-slate-400 uppercase mb-1">Extracted Text Content:</div>
-                <p class="text-slate-800 dark:text-slate-300 italic max-h-20 overflow-y-auto leading-relaxed text-[0.75rem]">"${data.extracted_text || 'No text extracted'}"</p>
+                <p class="text-slate-800 dark:text-slate-300 italic max-h-20 overflow-y-auto leading-relaxed text-[0.75rem]">"${escapeHtml(data.extracted_text || 'No text extracted')}"</p>
             </div>
 
             ${detectedUrls ? `
@@ -653,12 +664,12 @@
             else if (rLower.includes('medium') || rLower.includes('suspicious')) badgeClass = 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/60 dark:text-yellow-300';
             else if (rLower.includes('high') || rLower.includes('critical')) badgeClass = 'bg-red-100 text-red-700 dark:bg-red-900/60 dark:text-red-300';
 
-            const pdfLink = scanData.pdf_url ? `<a href="${scanData.pdf_url}" target="_blank" class="text-blue-600 dark:text-blue-400 font-semibold hover:underline text-xs">PDF</a>` : `<span class="text-slate-400 text-xs">-</span>`;
-            const deleteLink = scanData.delete_url ? `<a href="${scanData.delete_url}" class="text-red-500 dark:text-red-400 font-semibold hover:underline text-xs" onclick="return confirm('Delete this scan?')">Delete</a>` : '';
+            const pdfLink = scanData.pdf_url ? `<a href="${escapeHtml(scanData.pdf_url)}" target="_blank" class="text-blue-600 dark:text-blue-400 font-semibold hover:underline text-xs">PDF</a>` : `<span class="text-slate-400 text-xs">-</span>`;
+            const deleteLink = scanData.delete_url ? `<a href="${escapeHtml(scanData.delete_url)}" class="text-red-500 dark:text-red-400 font-semibold hover:underline text-xs" onclick="return confirm('Delete this scan?')">Delete</a>` : '';
 
             const rawExcerpt = scanData.hostname || scanData.target_url || scanData.filename || 'Scan result';
-            const excerpt = rawExcerpt.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-            const typeLabel = (scanData.input_type || (scanData.ssl ? 'WEBSITE_DEEP_SCAN' : 'SCREENSHOT_OCR')).toUpperCase();
+            const excerpt = escapeHtml(rawExcerpt);
+            const typeLabel = escapeHtml((scanData.input_type || (scanData.ssl ? 'WEBSITE_DEEP_SCAN' : 'SCREENSHOT_OCR')).toUpperCase());
 
             tr.innerHTML = `
                 <td class="py-3 uppercase font-semibold text-xs text-slate-500 dark:text-slate-400">${typeLabel}</td>
@@ -666,7 +677,7 @@
                 <td class="py-3 font-bold text-slate-900 dark:text-slate-100">${threatScore.toFixed(1)}%</td>
                 <td class="py-3">
                     <span class="px-2.5 py-1 rounded-full text-xs font-bold ${badgeClass}">
-                        ${scanData.risk_level}
+                        ${escapeHtml(scanData.risk_level)}
                     </span>
                 </td>
                 <td class="py-3 flex gap-3">
