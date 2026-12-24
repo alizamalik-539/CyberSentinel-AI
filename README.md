@@ -1,4 +1,4 @@
-# 🛡️ PhishShield AI
+# 🛡️ CyberSentinel-AI
 **Enterprise-Grade Multimodal Phishing Detection, Browser Security & Digital Forensics Platform**
 
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
