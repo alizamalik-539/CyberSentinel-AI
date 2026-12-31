@@ -487,7 +487,7 @@ Special thanks to:
 
 ## 👩‍💻 Developer
 
-| **Aliza Malik** | **IT Student & Aspiring Cybersecurity Professional** |
+| **Aliza Malik**
 |:---:|---|
 | | 📌 **GitHub:** [Aliza Malik](https://github.com/alizamalik-539) |
 | | 📧 **Email:** [alizaghafoor10@gmail.com](mailto:alizaghafoor10@gmail.com) |
