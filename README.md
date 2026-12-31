@@ -487,9 +487,10 @@ Special thanks to:
 
 ## 👩‍💻 Developer
 
-| **Aliza Malik**
+| **Aliza Malik** | **Security Engineer · Cybersecurity** |
 |:---:|---|
-| | 📌 **GitHub:** [Aliza Malik](https://github.com/alizamalik-539) |
+| | 🔗 **GitHub:** [@alizamalik-539](https://github.com/alizamalik-539) |
 | | 📧 **Email:** [alizaghafoor10@gmail.com](mailto:alizaghafoor10@gmail.com) |
-| | 🔗 **LinkedIn:** [Aliza Malik](YOUR_LINKEDIN_URL) |
-| | 🚀 **Focus:** Cybersecurity, Networking, AI, Software Development and Emerging Technologies |
+| | 💼 **LinkedIn:** [Aliza Malik](YOUR_LINKEDIN_URL) |
+| | 🚀 **Focus:** Building practical security tools for safer applications, networks, AI systems, and digital infrastructure. |
+| | **Specialization:** Application Security · Network Defense · AI Security · SOC |
